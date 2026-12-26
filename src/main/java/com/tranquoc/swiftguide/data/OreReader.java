@@ -181,7 +181,7 @@ final class OreReader {
 		for (Block block : blocks) {
 			block.getLootTable().ifPresent(table -> {
 				for (Drop drop : loot.read(table.identifier())) {
-					all.putIfAbsent(List.of(drop.item().getItem(), drop.min(), drop.max(), drop.notes()), drop);
+					all.putIfAbsent(List.of(ItemStack.hashItemAndComponents(drop.item()), drop.min(), drop.max(), drop.notes()), drop);
 				}
 			});
 		}

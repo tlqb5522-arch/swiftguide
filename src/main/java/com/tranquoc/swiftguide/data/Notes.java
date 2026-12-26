@@ -104,7 +104,16 @@ final class Notes {
 				});
 				case "predicates" -> value.getAsJsonObject().entrySet().forEach(c -> notes.add(path(c.getKey()).equals("villager/variant")
 						? of("villager_from", biomes(c.getValue())) : of("special", Component.literal(path(c.getKey()).replace('_', ' ')))));
-				case "equipment" -> notes.add(value.toString().contains("smelts_loot") ? of("fire_weapon") : of(prefix + "equipment"));
+				case "equipment" -> {
+					JsonElement hand = value.getAsJsonObject().get("mainhand");
+					if (value.toString().contains("smelts_loot")) {
+						notes.add(of("fire_weapon"));
+					} else if (hand != null && hand.isJsonObject() && hand.getAsJsonObject().has("items")) {
+						notes.add(of(prefix + "holding", items(hand.getAsJsonObject().get("items"))));
+					} else {
+						notes.add(of(prefix + "equipment"));
+					}
+				}
 				default -> {
 					if (key.startsWith("type_specific/") && value.isJsonObject()) {
 						value.getAsJsonObject().entrySet().forEach(f -> notes.add(specific(f.getKey(), f.getValue())));

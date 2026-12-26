@@ -6,15 +6,18 @@ import java.util.List;
 import java.util.Locale;
 import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
 import mezz.jei.api.gui.builder.ITooltipBuilder;
+import mezz.jei.api.recipe.RecipeIngredientRole;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Items;
 
 final class Draw {
 	static final int WIDTH = 166;
@@ -38,9 +41,14 @@ final class Draw {
 	static void dropSlots(IRecipeLayoutBuilder builder, List<Drop> drops, int x, int y, int columns) {
 		for (int i = 0; i < drops.size(); i++) {
 			Drop drop = drops.get(i);
-			builder.addOutputSlot(x + i % columns * CELL_WIDTH + 1, y + i / columns * CELL_HEIGHT + 1).setStandardSlotBackground().add(drop.item())
+			builder.addSlot(role(drop), x + i % columns * CELL_WIDTH + 1, y + i / columns * CELL_HEIGHT + 1).setStandardSlotBackground().add(drop.item())
 					.addRichTooltipCallback((view, tooltip) -> dropTooltip(tooltip, drop));
 		}
+	}
+
+	// Rương đặt tên riêng chỉ là nhãn "kho báu": không để tra Rương lại ra hàng loạt trang đào đá.
+	static RecipeIngredientRole role(Drop drop) {
+		return drop.item().is(Items.CHEST) && drop.item().has(DataComponents.CUSTOM_NAME) ? RecipeIngredientRole.RENDER_ONLY : RecipeIngredientRole.OUTPUT;
 	}
 
 	static void dropTexts(GuiGraphicsExtractor graphics, List<Drop> drops, int x, int y, int columns) {
@@ -82,7 +90,7 @@ final class Draw {
 		if (value >= 99.95) {
 			return "100%";
 		}
-		return value < 0.01 ? "<0.01%" : String.format(Locale.ROOT, value >= 10.0 ? "%.0f%%" : value >= 1.0 ? "%.1f%%" : "%.2f%%", value);
+		return value < 0.001 ? "<0.001%" : String.format(Locale.ROOT, value >= 10.0 ? "%.0f%%" : value >= 1.0 ? "%.1f%%" : value >= 0.01 ? "%.2f%%" : "%.3f%%", value);
 	}
 
 	static String amount(double value) {
@@ -110,6 +118,12 @@ final class Draw {
 
 	// Bản dịch nếu có; không thì dựng từ tên file, kèm tên mod để biết của ai.
 	static Component name(String kind, Identifier id) {
+		String[] treasure = id.getPath().split("/");
+		if (id.getNamespace().equals("mt") && treasure.length == 3 && Language.getInstance().has("swiftguide.treasure." + treasure[2])) {
+			String place = treasure[1].replace('_', ' ');
+			return Component.translatable("swiftguide.treasure." + treasure[2]).append(" · ")
+					.append(Component.translatableWithFallback("swiftguide.treasure.place." + treasure[1], Character.toUpperCase(place.charAt(0)) + place.substring(1)));
+		}
 		String key = "swiftguide." + kind + "." + id.getNamespace() + "." + id.getPath().replace('/', '.');
 		if (Language.getInstance().has(key)) {
 			return Component.translatable(key);

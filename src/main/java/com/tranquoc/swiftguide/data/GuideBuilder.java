@@ -15,6 +15,7 @@ import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -37,9 +38,13 @@ public final class GuideBuilder {
 	private GuideBuilder() {}
 
 	public static GuideData build(MinecraftServer server) {
+		return build(server, Scores.of(server));
+	}
+
+	public static GuideData build(MinecraftServer server, Scores scores) {
 		long start = System.nanoTime();
 		HolderLookup.Provider registries = server.reloadableRegistries().lookup();
-		LootReader loot = new LootReader(registries, server.getResourceManager());
+		LootReader loot = new LootReader(registries, server.getResourceManager(), scores);
 		OreReader ores = new OreReader(server, loot);
 		List<GuideData.Ore> orePages = section("ores", ores::read);
 		GuideData data = new GuideData(orePages, section("mobs", () -> mobs(loot)), section("loot", () -> loot(registries, loot)),
@@ -74,11 +79,17 @@ public final class GuideBuilder {
 			type.getDefaultLootTable().ifPresent(table -> {
 				List<Drop> drops = safe(loot, table.identifier());
 				if (!drops.isEmpty()) {
-					pages.add(new GuideData.Mob(type, drops));
+					pages.add(new GuideData.Mob(type, drops.stream().map(GuideBuilder::withoutType).toList()));
 				}
 			});
 		}
 		return pages;
+	}
+
+	// Trang của con nào thì khỏi ghi "Là: con đó".
+	private static Drop withoutType(Drop drop) {
+		return new Drop(drop.item(), drop.min(), drop.max(), drop.chance(),
+				drop.notes().stream().filter(n -> !(n.getContents() instanceof TranslatableContents t && t.getKey().equals("swiftguide.note.is_type"))).toList());
 	}
 
 	private static List<GuideData.Loot> loot(HolderLookup.Provider registries, LootReader loot) {
