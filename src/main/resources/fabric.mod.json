@@ -1,0 +1,33 @@
+{
+	"schemaVersion": 1,
+	"id": "swiftguide",
+	"version": "${version}",
+	"name": "Swift Guide",
+	"description": "Adds pages to JEI for ores, mob drops, chest loot, block drops and villager trades, read from the world you are actually playing. Thêm vào JEI các trang quặng, đồ quái rơi, rương, đập khối và dân làng, đọc từ chính thế giới đang chơi.",
+	"authors": [
+		"AloneFriend"
+	],
+	"license": "MIT",
+	"icon": "assets/swiftguide/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"com.tranquoc.swiftguide.SwiftGuide"
+		],
+		"client": [
+			"com.tranquoc.swiftguide.client.SwiftGuideClient"
+		],
+		"jei_mod_plugin": [
+			"com.tranquoc.swiftguide.client.GuideJeiPlugin"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~${minecraft_version}",
+		"java": ">=25",
+		"fabric-api": ">=${fabric_api_min}"
+	},
+	"suggests": {
+		"jei": "*"
+	}
+}

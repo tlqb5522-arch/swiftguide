@@ -1,0 +1,10 @@
+.gradle/
+build/
+out/
+run/
+.idea/
+*.iml
+.vscode/
+bin/
+# jar JEI để biên dịch, chép từ thư mục mods
+libs/
