@@ -35,7 +35,7 @@ final class OreCategory extends AbstractRecipeCategory<Ore> {
 		}
 		for (int i = 0; i < Math.min(9, ore.drops().size()); i++) {
 			Drop drop = ore.drops().get(i);
-			builder.addOutputSlot(i * 18 + 1, DROPS_Y + 1).setStandardSlotBackground().add(drop.item())
+			builder.addSlot(Draw.role(drop), i * 18 + 1, DROPS_Y + 1).setStandardSlotBackground().add(drop.item())
 					.addRichTooltipCallback((view, tooltip) -> Draw.dropTooltip(tooltip, drop));
 		}
 	}

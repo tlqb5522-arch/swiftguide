@@ -28,11 +28,12 @@ public class GuideJeiPlugin implements IModPlugin {
 	@Override
 	public void registerCategories(IRecipeCategoryRegistration registration) {
 		IGuiHelper gui = registration.getJeiHelpers().getGuiHelper();
-		registration.addRecipeCategories(new OreCategory(gui), new MobCategory(gui), new LootCategory(gui), new BlockCategory(gui), new TradeCategory(gui));
+		registration.addRecipeCategories(new OreCategory(gui), new MobCategory(gui), new LootCategory(gui), new BlockCategory(gui), new TradeCategory(gui), new EnchantmentCategory(gui));
 	}
 
 	@Override
 	public void registerRecipes(IRecipeRegistration registration) {
+		registration.addRecipes(EnchantmentCategory.TYPE, EnchantmentCategory.pages());
 		GuideData data = SwiftGuideClient.data();
 		source = data;
 		shown = data == null ? null : Pages.of(data);

@@ -22,6 +22,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.fabricmc.fabric.api.loot.v3.FabricLootTableBuilder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.Registry;
 import net.minecraft.core.component.DataComponentPatch;
@@ -40,9 +41,12 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.Potion;
 import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.level.storage.loot.LootPool;
 import net.minecraft.world.level.storage.loot.LootTable;
+import net.minecraft.world.level.storage.loot.entries.LootPoolEntries;
 import net.minecraft.world.level.storage.loot.functions.LootItemFunctions;
 import net.minecraft.world.level.storage.loot.predicates.LootItemCondition;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProviders;
 import org.jspecify.annotations.Nullable;
 
 // Đọc bảng loot đã nạp (của game, của mod, của gói dữ liệu, kể cả phần mod khác thêm vào) và tính xác suất đúng công thức,
@@ -56,9 +60,12 @@ public final class LootReader {
 
 	private final ResourceManager resources;
 
-	public LootReader(HolderLookup.Provider registries, ResourceManager resources) {
+	private final Scores scores;
+
+	public LootReader(HolderLookup.Provider registries, ResourceManager resources, Scores scores) {
 		this.registries = registries;
 		this.resources = resources;
+		this.scores = scores;
 		this.ops = registries.createSerializationContext(JsonOps.INSTANCE);
 	}
 
@@ -84,7 +91,12 @@ public final class LootReader {
 		}
 	}
 
-	private record Choice(double weight, List<Raw> drops) {}
+	// eligible: xác suất mục này được góp mặt khi rút thăm (điều kiện may rủi của riêng nó).
+	private record Choice(double weight, double eligible, List<Raw> drops) {
+		Choice(double weight, List<Raw> drops) {
+			this(weight, 1.0, drops);
+		}
+	}
 
 	private record Condition(double chance, List<Component> notes) {
 		static final Condition NONE = new Condition(1.0, List.of());
@@ -109,11 +121,56 @@ public final class LootReader {
 			try {
 				return holder.isEmpty() ? new JsonObject() : encode(LootTable.DIRECT_CODEC, holder.get().value()).getAsJsonObject();
 			} catch (RuntimeException e) {
-				// Mod thêm mã riêng không đổi ngược ra JSON được: đọc thẳng file trong gói dữ liệu.
-				SwiftGuide.LOGGER.info("Reading {} from its data file instead: {}", key, e.getMessage());
-				return file(key);
+				// Mod thêm mã riêng không đổi ngược ra JSON được: gỡ từng phần, phần nào không gỡ nổi thì bỏ.
+				JsonObject partial = pieceByPiece(holder.get().value());
+				SwiftGuide.LOGGER.info("Read {} piece by piece: {}", key, partial == null ? "failed, using its data file" : "ok");
+				return partial == null ? file(key) : partial;
 			}
 		});
+	}
+
+	private @Nullable JsonObject pieceByPiece(LootTable table) {
+		try {
+			JsonArray pools = new JsonArray();
+			FabricLootTableBuilder.copyOf(table).modifyPools(builder -> pool(builder.build(), pools));
+			JsonObject json = new JsonObject();
+			json.add("pools", pools);
+			return json;
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
+	private void pool(LootPool pool, JsonArray out) {
+		var whole = LootPool.CODEC.encodeStart(ops, pool).result();
+		if (whole.isPresent()) {
+			out.add(whole.get());
+			return;
+		}
+		JsonObject json = new JsonObject();
+		if (pool.condition.isPresent()) {
+			var condition = LootItemCondition.CODEC.encodeStart(ops, pool.condition.get()).result();
+			if (condition.isPresent()) {
+				json.add("condition", condition.get());
+			} else if (!passes(pool.condition.get().value())) {
+				return; // mod tắt hẳn phần này của game (điều kiện luôn sai)
+			}
+		}
+		pool.modifier.flatMap(m -> LootItemFunctions.CODEC.encodeStart(ops, m).result()).ifPresent(m -> json.add("modifier", m));
+		json.add("rolls", ContextIntProviders.CODEC.encodeStart(ops, pool.rolls).getOrThrow());
+		JsonArray entries = new JsonArray();
+		pool.entries.forEach(entry -> LootPoolEntries.CODEC.encodeStart(ops, entry).ifSuccess(entries::add));
+		json.add("entries", entries);
+		out.add(json);
+	}
+
+	// Điều kiện lạ: thử hỏi thẳng nó mà không đưa bối cảnh. Loại luôn đúng/luôn sai trả lời được; loại khác thì coi như đúng.
+	private static boolean passes(LootItemCondition condition) {
+		try {
+			return condition.test(null);
+		} catch (RuntimeException e) {
+			return true;
+		}
 	}
 
 	private JsonObject file(Identifier table) {
@@ -196,11 +253,11 @@ public final class LootReader {
 				choices.addAll(expand(entry.getAsJsonObject(), depth));
 			}
 			// Mục chỉ có khi đủ điều kiện (theo loại quái, quần xã...) thì không chiếm phần của các mục khác.
-			double always = choices.stream().filter(c -> !conditional(c)).mapToDouble(Choice::weight).sum();
+			double always = choices.stream().filter(c -> !conditional(c)).mapToDouble(c -> c.weight * c.eligible).sum();
 			Range rolls = pool.has("rolls") ? range(pool.get("rolls")) : new Range(1, 1);
 			for (Choice choice : choices) {
-				double total = conditional(choice) ? always + choice.weight : always;
-				double pick = total <= 0.0 ? 0.0 : choice.weight / total;
+				double others = conditional(choice) ? always : always - choice.weight * choice.eligible;
+				double pick = choice.weight <= 0.0 ? 0.0 : choice.eligible * choice.weight / (choice.weight + others);
 				for (Raw raw : choice.drops) {
 					raw.chance = condition.chance * atLeastOnce(pick * raw.chance, rolls);
 					raw.notes.addAll(condition.notes);
@@ -253,6 +310,11 @@ public final class LootReader {
 			}
 			case "loot_table" -> {
 				JsonElement value = entry.get("value");
+				ItemStack treasure = value.isJsonPrimitive() ? MineTreasure.label(value.getAsString()) : null;
+				if (treasure != null) {
+					choices.add(new Choice(weight, List.of(new Raw(treasure))));
+					break;
+				}
 				JsonObject nested = value.isJsonObject() ? value.getAsJsonObject() : table(Identifier.parse(value.getAsString()));
 				choices.add(new Choice(weight, readTable(nested, depth + 1)));
 			}
@@ -265,7 +327,7 @@ public final class LootReader {
 					for (Choice choice : expand(child.getAsJsonObject(), depth)) {
 						max = Math.max(max, choice.weight);
 						for (Raw raw : choice.drops) {
-							raw.chance *= left;
+							raw.chance *= left * choice.eligible;
 							all.add(raw);
 						}
 					}
@@ -281,6 +343,7 @@ public final class LootReader {
 				for (JsonElement child : array(entry.get("children"))) {
 					for (Choice choice : expand(child.getAsJsonObject(), depth)) {
 						max = Math.max(max, choice.weight);
+						choice.drops.forEach(raw -> raw.chance *= choice.eligible);
 						all.addAll(choice.drops);
 					}
 				}
@@ -290,12 +353,11 @@ public final class LootReader {
 		}
 		for (Choice choice : choices) {
 			for (Raw raw : choice.drops) {
-				raw.chance *= condition.chance;
 				raw.notes.addAll(condition.notes);
 				modify(raw, first(entry, "modifier", "functions"));
 			}
 		}
-		return choices;
+		return choices.stream().map(c -> new Choice(c.weight, condition.chance, c.drops)).toList();
 	}
 
 	// ---- Hàm chỉnh vật phẩm ----
@@ -407,6 +469,10 @@ public final class LootReader {
 		}
 		JsonObject o = json.getAsJsonObject();
 		String type = Notes.path(string(o, "type", string(o, "condition", "")));
+		Condition scored = scored(o, type);
+		if (scored != null) {
+			return scored;
+		}
 		if (type.equals("entity_scores") || !COMPOUND.contains(type) && o.toString().contains("\"score\"")) {
 			return NEVER; // phụ thuộc bảng điểm riêng của gói dữ liệu: không biết được tỉ lệ
 		}
@@ -427,6 +493,9 @@ public final class LootReader {
 					if (!c.notes.isEmpty() && c.chance > 0.0) {
 						options.add(Notes.join("and", c.notes));
 					}
+				}
+				if (options.stream().anyMatch(a -> options.contains(Notes.join("and", List.of(Notes.of("not", a)))))) {
+					yield Condition.NONE; // "có Silk Touch hoặc không có Silk Touch"
 				}
 				yield new Condition(1.0, options.isEmpty() ? List.<Component>of() : List.of(Notes.join("or", options)));
 			}
@@ -455,6 +524,60 @@ public final class LootReader {
 			case "time_check" -> note("time");
 			case "weather_check" -> note("weather");
 			default -> new Condition(1.0, List.of(Notes.of("special", Component.literal(type.replace('_', ' ')))));
+		};
+	}
+
+	// Điều kiện dựa trên bảng điểm: tính được nếu biết điểm.
+	private @Nullable Condition scored(JsonObject o, String type) {
+		if (!o.toString().contains("\"score\"")) {
+			return null;
+		}
+		if (type.equals("random_chance")) {
+			Double chance = number(o.get("chance"));
+			return chance == null ? null : new Condition(clamp(chance), List.of());
+		}
+		if (type.equals("int_value_check")) {
+			Double value = number(o.get("value"));
+			if (value != null) {
+				Range test = limit(o.get("test"));
+				return value >= test.min && value <= test.max ? Condition.NONE : NEVER;
+			}
+		}
+		return null;
+	}
+
+	private @Nullable Double number(@Nullable JsonElement json) {
+		if (json == null) {
+			return null;
+		}
+		if (json.isJsonPrimitive()) {
+			return json.getAsJsonPrimitive().isNumber() ? json.getAsDouble() : null;
+		}
+		if (!json.isJsonObject()) {
+			return null;
+		}
+		JsonObject o = json.getAsJsonObject();
+		return switch (Notes.path(string(o, "type", ""))) {
+			case "constant" -> number(o.get("value"));
+			case "from_int", "from_float" -> number(o.get("input"));
+			case "mul", "product" -> {
+				double product = 1.0;
+				for (JsonElement input : array(o.get("inputs"))) {
+					Double value = number(input);
+					if (value == null) {
+						yield null;
+					}
+					product *= value;
+				}
+				yield product;
+			}
+			case "score" -> {
+				JsonElement target = o.get("target");
+				String holder = target.isJsonObject() ? string(target.getAsJsonObject(), "name", "") : target.getAsString();
+				Integer score = scores.get(holder, string(o, "score", ""));
+				yield score == null ? null : (double) score;
+			}
+			default -> null;
 		};
 	}
 

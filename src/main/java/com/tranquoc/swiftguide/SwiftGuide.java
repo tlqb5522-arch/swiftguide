@@ -2,6 +2,7 @@ package com.tranquoc.swiftguide;
 
 import com.tranquoc.swiftguide.data.GuideBuilder;
 import com.tranquoc.swiftguide.data.GuideData;
+import com.tranquoc.swiftguide.data.Scores;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -43,7 +44,8 @@ public class SwiftGuide implements ModInitializer {
 	}
 
 	private static void compute(MinecraftServer server) {
-		data = CompletableFuture.supplyAsync(() -> GuideBuilder.build(server), Util.backgroundExecutor());
+		Scores scores = Scores.of(server);
+		data = CompletableFuture.supplyAsync(() -> GuideBuilder.build(server, scores), Util.backgroundExecutor());
 	}
 
 	private static void send(ServerPlayer player) {
