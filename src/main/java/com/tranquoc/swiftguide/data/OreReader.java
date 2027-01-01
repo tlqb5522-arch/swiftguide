@@ -180,7 +180,8 @@ final class OreReader {
 		Map<Object, Drop> all = new LinkedHashMap<>();
 		for (Block block : blocks) {
 			block.getLootTable().ifPresent(table -> {
-				for (Drop drop : loot.read(table.identifier())) {
+				for (Drop listed : loot.read(table.identifier())) {
+					Drop drop = block == Blocks.NETHER_GOLD_ORE ? SwiftTweaksLink.netherGold(listed) : listed;
 					all.putIfAbsent(List.of(ItemStack.hashItemAndComponents(drop.item()), drop.min(), drop.max(), drop.notes()), drop);
 				}
 			});
