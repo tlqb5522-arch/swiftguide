@@ -77,7 +77,7 @@ public final class GuideBuilder {
 		List<GuideData.Mob> pages = new ArrayList<>();
 		for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
 			type.getDefaultLootTable().ifPresent(table -> {
-				List<Drop> drops = safe(loot, table.identifier());
+				List<Drop> drops = SwiftTweaksLink.mob(type, safe(loot, table.identifier()));
 				if (!drops.isEmpty()) {
 					pages.add(new GuideData.Mob(type, drops.stream().map(GuideBuilder::withoutType).toList()));
 				}
